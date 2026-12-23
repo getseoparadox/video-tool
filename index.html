@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="hi-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Free Video Maker: photos aur text se video</title>
+<meta name="description" content="Photos, captions aur audio se short video banayein. Sab kuch browser mein, koi upload nahi.">
+<style>
+:root{color-scheme:light dark;--bg:#f3f6fb;--card:#fff;--ink:#14213d;--mute:#56627a;--acc:#1d4ed8;--line:#cfd8e8}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1626;--card:#19233a;--ink:#eef2fb;--mute:#a7b2ca;--acc:#3b6ef0;--line:#2d3b5c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:20px}
+h1{margin:0 0 4px;font-size:1.6rem}
+p{color:var(--mute);margin:0 0 16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+label{display:block;font-weight:600;margin:0 0 14px}
+input,textarea{display:block;width:100%;margin-top:6px;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px}
+button,a.btn{display:block;width:100%;padding:12px;border:0;border-radius:8px;background:var(--acc);color:#fff;font:600 1rem system-ui;text-align:center;text-decoration:none;cursor:pointer}
+button:disabled{opacity:.6}
+canvas,video{display:block;width:100%;max-width:300px;margin:16px auto;border-radius:12px;background:#000}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Free Video Maker</h1>
+<p>Photos aur text se vertical video. Aapki files device se bahar nahi jaati.</p>
+<section>
+<label>Photos chunein<input id="pics" type="file" accept="image/*" multiple></label>
+<label>Captions (har photo ke liye ek line)<textarea id="caps" rows="4" placeholder="Pehli photo ka text&#10;Doosri photo ka text"></textarea></label>
+<label>Voiceover ya music (optional)<input id="aud" type="file" accept="audio/*"></label>
+<button id="go">Video banayein</button>
+<p id="msg" role="status"></p>
+</section>
+<canvas id="c" width="720" height="1280" hidden></canvas>
+<video id="out" controls playsinline hidden></video>
+<a id="dl" class="btn" hidden>Video download karein</a>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const c=$('c'),x=c.getContext('2d');
+
+function wrap(text,max){
+  const lines=[];let line='';
+  for(const w of text.split(/\s+/)){
+    const t=line?line+' '+w:w;
+    if(x.measureText(t).width>max&&line){lines.push(line);line=w}else line=t;
+  }
+  if(line)lines.push(line);
+  return lines;
+}
+
+function draw(img,text,p){
+  const s=Math.max(c.width/img.width,c.height/img.height)*(1+0.08*p);
+  const w=img.width*s,h=img.height*s;
+  x.drawImage(img,(c.width-w)/2,(c.height-h)/2,w,h);
+  if(!text)return;
+  x.font='bold 48px system-ui,sans-serif';x.textAlign='center';
+  const lines=wrap(text,620),top=1050-lines.length*32;
+  x.fillStyle='rgba(0,0,0,.6)';x.fillRect(30,top-60,660,lines.length*64+40);
+  x.fillStyle='#fff';
+  lines.forEach((l,i)=>x.fillText(l,360,top+i*64,640));
+}
+
+$('go').onclick=async()=>{
+  const files=[...$('pics').files];
+  if(!files.length){$('msg').textContent='Pehle kam se kam ek photo chunein.';return}
+  if(!window.MediaRecorder||!c.captureStream){$('msg').textContent='Ye browser video record nahi kar sakta. Chrome try karein.';return}
+  $('go').disabled=true;$('out').hidden=$('dl').hidden=true;
+  let ac;
+  try{
+    ac=new AudioContext();
+    const imgs=await Promise.all(files.map(f=>createImageBitmap(f)));
+    const caps=$('caps').value.split('\n');
+    const stream=c.captureStream(30);
+    let src,total=imgs.length*3;
+    const a=$('aud').files[0];
+    if(a){
+      const buf=await ac.decodeAudioData(await a.arrayBuffer());
+      const dest=ac.createMediaStreamDestination();
+      src=ac.createBufferSource();src.buffer=buf;src.connect(dest);
+      stream.addTrack(dest.stream.getAudioTracks()[0]);
+      total=buf.duration;
+    }
+    const type=['video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+    const rec=new MediaRecorder(stream,type?{mimeType:type}:{});
+    const parts=[];
+    rec.ondataavailable=e=>parts.push(e.data);
+    const done=new Promise(r=>rec.onstop=r);
+    c.hidden=false;draw(imgs[0],caps[0],0);
+    await ac.resume();
+    rec.start();if(src)src.start();
+    const start=performance.now(),each=total/imgs.length;
+    await new Promise(r=>{
+      (function frame(){
+        const t=(performance.now()-start)/1000;
+        if(t>=total)return r();
+        const i=Math.min(imgs.length-1,Math.floor(t/each));
+        draw(imgs[i],caps[i],(t%each)/each);
+        $('msg').textContent='Ban rahi hai: '+Math.round(t/total*100)+'% (ye tab khula rakhein)';
+        requestAnimationFrame(frame);
+      })();
+    });
+    rec.stop();await done;
+    const blob=new Blob(parts,{type:rec.mimeType});
+    const url=URL.createObjectURL(blob);
+    $('out').src=$('dl').href=url;
+    $('dl').download='video.'+(rec.mimeType.includes('mp4')?'mp4':'webm');
+    c.hidden=true;$('out').hidden=$('dl').hidden=false;
+    $('msg').textContent='Video taiyaar hai.';
+  }catch(e){
+    $('msg').textContent='Video nahi ban payi. Doosri photo ya audio file try karein.';
+  }finally{
+    if(ac)ac.close();
+    $('go').disabled=false;
+  }
+};
+</script>
+</body>
+</html>
