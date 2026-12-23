@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Free Video Maker: photos aur text se video</title>
-<meta name="description" content="Photos, captions aur audio se short video banayein. Sab kuch browser mein, koi upload nahi.">
+<title>Free Video Maker: script se video</title>
+<meta name="description" content="Script se short vertical video banayein.">
 <style>
 :root{color-scheme:light dark;--bg:#f3f6fb;--card:#fff;--ink:#14213d;--mute:#56627a;--acc:#1d4ed8;--line:#cfd8e8}
 @media(prefers-color-scheme:dark){:root{--bg:#0f1626;--card:#19233a;--ink:#eef2fb;--mute:#a7b2ca;--acc:#3b6ef0;--line:#2d3b5c}}
@@ -25,10 +25,11 @@ canvas,video{display:block;width:100%;max-width:300px;margin:16px auto;border-ra
 <body>
 <main>
 <h1>Free Video Maker</h1>
-<p>Photos aur text se vertical video. Aapki files device se bahar nahi jaati.</p>
+<p>Script likhein, vertical video banayein.</p>
 <section>
-<label>Photos chunein<input id="pics" type="file" accept="image/*" multiple></label>
-<label>Captions (har photo ke liye ek line)<textarea id="caps" rows="4" placeholder="Pehli photo ka text&#10;Doosri photo ka text"></textarea></label>
+<label>Script (har scene ek nayi line mein)<textarea id="script" rows="7" placeholder="Subah jaldi uthna sehat ke liye accha hai | sunrise&#10;Roz thodi der walk karein | morning walk&#10;Paani zyada piyein | drinking water"></textarea></label>
+<label>Pexels API key (optional, photos ke liye)<input id="key" type="password" autocomplete="off"></label>
+<p>"|" ke baad English mein likhein ki kaisi photo chahiye. Key na ho to rangeen background banega.</p>
 <label>Voiceover ya music (optional)<input id="aud" type="file" accept="audio/*"></label>
 <button id="go">Video banayein</button>
 <p id="msg" role="status"></p>
@@ -63,16 +64,32 @@ function draw(img,text,p){
   lines.forEach((l,i)=>x.fillText(l,360,top+i*64,640));
 }
 
+async function scene(query,key,i){
+  if(key&&query){
+    const r=await fetch('https://api.pexels.com/v1/search?orientation=portrait&per_page=1&query='+encodeURIComponent(query),{headers:{Authorization:key}});
+    if(!r.ok)throw new Error('key');
+    const p=(await r.json()).photos[0];
+    if(p)return createImageBitmap(await (await fetch(p.src.portrait)).blob());
+  }
+  const bg=document.createElement('canvas');bg.width=720;bg.height=1280;
+  const g=bg.getContext('2d'),grad=g.createLinearGradient(0,0,720,1280),h=(i*67+210)%360;
+  grad.addColorStop(0,`hsl(${h},70%,45%)`);grad.addColorStop(1,`hsl(${h+50},70%,18%)`);
+  g.fillStyle=grad;g.fillRect(0,0,720,1280);
+  return bg;
+}
+
 $('go').onclick=async()=>{
-  const files=[...$('pics').files];
-  if(!files.length){$('msg').textContent='Pehle kam se kam ek photo chunein.';return}
+  const scenes=$('script').value.split('\n').map(l=>l.split('|').map(t=>t.trim())).filter(l=>l[0]);
+  if(!scenes.length){$('msg').textContent='Pehle script likhein.';return}
   if(!window.MediaRecorder||!c.captureStream){$('msg').textContent='Ye browser video record nahi kar sakta. Chrome try karein.';return}
   $('go').disabled=true;$('out').hidden=$('dl').hidden=true;
   let ac;
   try{
     ac=new AudioContext();
-    const imgs=await Promise.all(files.map(f=>createImageBitmap(f)));
-    const caps=$('caps').value.split('\n');
+    $('msg').textContent='Scenes taiyaar ho rahe hain...';
+    const key=$('key').value.trim();
+    const imgs=await Promise.all(scenes.map((l,i)=>scene(l[1],key,i)));
+    const caps=scenes.map(l=>l[0]);
     const stream=c.captureStream(30);
     let src,total=imgs.length*3;
     const a=$('aud').files[0];
@@ -110,7 +127,7 @@ $('go').onclick=async()=>{
     c.hidden=true;$('out').hidden=$('dl').hidden=false;
     $('msg').textContent='Video taiyaar hai.';
   }catch(e){
-    $('msg').textContent='Video nahi ban payi. Doosri photo ya audio file try karein.';
+    $('msg').textContent='Video nahi ban payi. Pexels key, internet ya audio file check karein.';
   }finally{
     if(ac)ac.close();
     $('go').disabled=false;
